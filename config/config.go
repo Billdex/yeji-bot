@@ -18,9 +18,19 @@ type dbConfig struct {
 	DSN string `ini:"dsn"`
 }
 
+type aiConfig struct {
+	Enabled         bool   `ini:"enabled"`          // 是否启用自然语言 AI 指令转换
+	BaseURL         string `ini:"base_url"`         // OpenAI 兼容接口地址
+	APIKey          string `ini:"api_key"`          // 接口密钥
+	Model           string `ini:"model"`            // 模型名称
+	TimeoutSeconds  int    `ini:"timeout_seconds"`  // 请求超时时间（秒）
+	DisableThinking bool   `ini:"disable_thinking"` // 是否请求 thinking.type=disabled（如 GLM-4.7 系列）
+}
+
 var AppConfig struct {
 	Bot botConfig `ini:"bot"`
 	DB  dbConfig  `ini:"db"`
+	AI  aiConfig  `ini:"ai"`
 }
 
 func LoadConfig(path string) error {

@@ -27,6 +27,7 @@ func introHelperStr() string {
 	sb.WriteString("【爆炒江湖叶姬小助手】\n")
 	sb.WriteString("使用方式『/功能名 查询参数』\n")
 	sb.WriteString("示例「/厨师 羽十六」\n")
+	sb.WriteString("也可以直接用自然语言提问，例如「海鲜菜」「木良喜欢吃什么」\n")
 	sb.WriteString("目前提供以下数据查询功能: \n")
 	sb.WriteString("厨师  菜谱  厨具\n")
 	sb.WriteString("食材  贵客  符文\n")

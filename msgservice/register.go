@@ -6,6 +6,7 @@ import (
 )
 
 func Register(s *scheduler.GroupAtMessageHandlerScheduler) {
+	s.DefaultHandler(QueryAI)
 	s.Register("/帮助", IntroHelp)
 	s.Register("/更新", UpdateData).Middlewares(middleware.MustAdmin())
 	s.Register("/cache", CacheAdmin).Middlewares(middleware.MustAdmin())

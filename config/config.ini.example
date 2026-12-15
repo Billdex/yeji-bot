@@ -9,3 +9,11 @@ admin_users = xxx           # 管理员的 openid
 
 [db]
 dsn = user:password@tcp(host:port)/db?parseTime=true&loc=Asia%2FShanghai&readTimeout=10s&writeTimeout=10s   # 数据库连接的 dsn
+
+[ai]
+enabled = false                                                              # 是否启用自然语言 AI 指令转换
+base_url = https://api.deepseek.com                                          # OpenAI 兼容接口地址（自动拼接 /chat/completions）
+api_key = xxx                                                                # 接口密钥
+model = deepseek-flash                                                       # 模型名称（旧 deepseek-chat 已弃用）
+timeout_seconds = 10                                                         # 请求超时时间（秒）
+disable_thinking = false                                                     # 是否发送 thinking.type=disabled（DeepSeek/GLM-4.7 默认思考，简单任务建议开启）
