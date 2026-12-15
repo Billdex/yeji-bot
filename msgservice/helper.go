@@ -6,6 +6,7 @@ import (
 	"strings"
 	"yeji-bot/bot/openapi"
 	"yeji-bot/bot/qbot"
+	"yeji-bot/pkg/kit"
 )
 
 func IntroHelp(ctx context.Context, api *openapi.Openapi, msg *qbot.WSGroupAtMessageData) (err error) {
@@ -13,7 +14,7 @@ func IntroHelp(ctx context.Context, api *openapi.Openapi, msg *qbot.WSGroupAtMes
 		Content: introHelperStr(),
 		MsgType: openapi.MsgTypeText,
 		MsgId:   msg.Id,
-		MsgSeq:  msg.Seq,
+		MsgSeq:  kit.Seq(ctx),
 	})
 	if err != nil {
 		logrus.Errorf("send help message fail. err: %v", err)

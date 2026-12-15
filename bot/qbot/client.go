@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"reflect"
 	"runtime"
+	"sync"
 	"time"
 	"yeji-bot/bot/openapi"
 )
@@ -21,46 +22,42 @@ type Client struct {
 	session    *Session
 	api        *openapi.Openapi
 
+	sessionMu sync.Mutex
+	writeMu   sync.Mutex
+
 	eventHandlers *EventHandlers
 
-	messageQueue    chan *WSPayload
 	closeErrChan    chan error
 	heartBeatTicker *time.Ticker
 }
 
-func New(appID uint64, token string, appSecret string, intent Intent, sandbox bool) (*Client, error) {
+// New 创建客户端。token 鉴权方式已废弃，统一使用 AppSecret 换取 AccessToken。
+func New(appID uint64, appSecret string, intent Intent, sandbox bool) (*Client, error) {
 	api, err := openapi.New(appID, appSecret, sandbox)
 	if err != nil {
 		return nil, errors.Wrap(err, "new openapi fail")
 	}
-	apResp, err := api.WS(context.Background())
-	if err != nil {
-		return nil, errors.Wrap(err, "get ws ap fail")
-	}
 	session := &Session{
-		ID:  "",
-		URL: apResp.URL,
-		Token: Token{
-			AppID:    appID,
-			BotToken: token,
-		},
-		Intent:  intent,
-		LastSeq: 0,
-		User: LoginUser{
-			ID:       "",
-			Username: "",
-		},
+		Intent: intent,
 	}
-	return &Client{
-		httpClient: &http.Client{},
-		session:    session,
-		api:        api,
-
+	c := &Client{
+		httpClient:      &http.Client{},
+		session:         session,
+		api:             api,
 		eventHandlers:   &EventHandlers{},
-		messageQueue:    make(chan *WSPayload, 1000),
-		closeErrChan:    make(chan error, 10),
 		heartBeatTicker: time.NewTicker(10 * time.Second),
-	}, nil
+	}
+	// 心跳定时器在收到 Hello 后启动
+	c.heartBeatTicker.Stop()
+	return c, nil
+}
+
+func (c *Client) Close() {
+	if c.conn != nil {
+		_ = c.conn.Close()
+	}
+	c.heartBeatTicker.Stop()
+	c.api.Close()
 }
 
 func (c *Client) Start() (err error) {
@@ -84,41 +81,68 @@ func (c *Client) Start() (err error) {
 }
 
 func (c *Client) connect() (err error) {
-	if c.session.URL == "" {
+	// 每次连接重新获取网关地址
+	apResp, apErr := c.api.WS(context.Background())
+	if apErr != nil {
+		return errors.Wrap(apErr, "get ws ap fail")
+	}
+	if apResp.URL == "" {
 		return errors.New("invalid ws ap url")
 	}
+	c.sessionMu.Lock()
+	c.session.URL = apResp.URL
+	c.sessionMu.Unlock()
+
+	c.heartBeatTicker.Stop()
 	c.closeErrChan = make(chan error, 10)
-	c.conn, _, err = websocket.DefaultDialer.Dial(c.session.URL, nil)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c.conn, _, err = websocket.DefaultDialer.DialContext(ctx, apResp.URL, nil)
 	if err != nil {
 		return errors.Wrap(err, "dial err")
 	}
-	logrus.Infof("websocket dial success. url: %s, intent: %d", c.session.URL, c.session.Intent)
+	logrus.Infof("websocket dial success. url: %s, intent: %d", apResp.URL, c.session.Intent)
 	return nil
 }
 
 func (c *Client) listening() error {
-	go c.recvMessage()
+	errCh := c.closeErrChan
+	conn := c.conn
+	go c.recvMessage(conn, errCh)
+	defer func() {
+		c.heartBeatTicker.Stop()
+		if conn != nil {
+			if err := conn.Close(); err != nil {
+				logrus.Errorf("close websocket fail. err: %v", err)
+			}
+		}
+	}()
 
 	for {
 		select {
 		case <-c.heartBeatTicker.C:
-			logrus.Infof("heart beat. session: %+v", *c.session)
+			var data interface{}
+			c.sessionMu.Lock()
+			if c.session.LastSeq > 0 {
+				seq := c.session.LastSeq
+				data = &seq
+			}
+			session := *c.session
+			c.sessionMu.Unlock()
+			logrus.Infof("heart beat. session: %+v", session)
 			err := c.Write(&WSPayload{
 				WSPayloadBase: WSPayloadBase{
 					OPCode: OPCodeHeartbeat,
 				},
-				Data: c.session.LastSeq,
+				Data: data, // 首次连接无 seq 时序列化为 null
 			})
 			if err != nil {
 				logrus.Errorf("send heart beat fail. err: %v", err)
 				return errors.New("send heart beat fail")
 			}
-		case err := <-c.closeErrChan:
+		case err := <-errCh:
 			logrus.Errorf("close err chan. err: %v", err)
-			err = c.conn.Close()
-			if err != nil {
-				logrus.Errorf("close websocket fail. err: %v", err)
-			}
 			return err
 		}
 	}
@@ -130,20 +154,33 @@ func ParseData(message []byte, target interface{}) error {
 	return json.Unmarshal([]byte(data.String()), target)
 }
 
-func (c *Client) recvMessage() {
+func (c *Client) snapshotSession() Session {
+	c.sessionMu.Lock()
+	defer c.sessionMu.Unlock()
+	return *c.session
+}
+
+func (c *Client) recvMessage(conn *websocket.Conn, errCh chan error) {
 	defer func() {
 		if e := recover(); e != nil {
 			buf := make([]byte, 2048)
 			buf = buf[:runtime.Stack(buf, false)]
-			logrus.Errorf("[recvMessage] panic. session: %+v. err: %v, stack: %s", *c.session, e, buf)
-			c.closeErrChan <- fmt.Errorf("recvMessage panic: %v", e)
+			session := c.snapshotSession()
+			logrus.Errorf("[recvMessage] panic. session: %+v. err: %v, stack: %s", session, e, buf)
+			select {
+			case errCh <- fmt.Errorf("recvMessage panic: %v", e):
+			default:
+			}
 			return
 		}
 	}()
 	for {
-		_, message, err := c.conn.ReadMessage()
+		_, message, err := conn.ReadMessage()
 		if err != nil {
-			c.closeErrChan <- errors.Wrap(err, "read message fail")
+			select {
+			case errCh <- errors.Wrap(err, "read message fail"):
+			default:
+			}
 			return
 		}
 		payload := &WSPayload{}
@@ -154,7 +191,9 @@ func (c *Client) recvMessage() {
 		}
 		payload.RawMessage = message
 		if payload.Seq > 0 {
+			c.sessionMu.Lock()
 			c.session.LastSeq = payload.Seq
+			c.sessionMu.Unlock()
 		}
 		logrus.Infof("recv data. op: %d %s. raw message: %s", payload.OPCode, OPMeans(payload.OPCode), string(message))
 
@@ -162,12 +201,15 @@ func (c *Client) recvMessage() {
 		if err != nil {
 			logrus.Errorf("parseAndHandle fail. err: %v", err)
 		}
-
 	}
-
 }
 
 func (c *Client) Write(message *WSPayload) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if c.conn == nil {
+		return errors.New("websocket not connected")
+	}
 	b, err := json.Marshal(message)
 	if err != nil {
 		return errors.Wrapf(err, "json marshal message fail. message: %+v", *message)
@@ -179,14 +221,27 @@ func (c *Client) Write(message *WSPayload) error {
 	return nil
 }
 
+// accessToken 返回 WebSocket 鉴权使用的 QQBot {AccessToken}
+func (c *Client) wsToken() (string, error) {
+	token, err := c.api.AccessToken(context.Background())
+	if err != nil {
+		return "", err
+	}
+	return "QQBot " + token, nil
+}
+
 // Identify 进行鉴权
 func (c *Client) Identify() error {
+	token, err := c.wsToken()
+	if err != nil {
+		return errors.Wrap(err, "get access token fail")
+	}
 	payload := &WSPayload{
 		WSPayloadBase: WSPayloadBase{
 			OPCode: OPCodeIdentity,
 		},
 		Data: WSIdentityData{
-			Token:   c.session.Token.String(),
+			Token:   token,
 			Intents: c.session.Intent,
 			Shard:   []uint32{0, 1}, // 不分片
 			Properties: IdentityProperties{
@@ -200,14 +255,22 @@ func (c *Client) Identify() error {
 }
 
 func (c *Client) Resume() error {
+	token, err := c.wsToken()
+	if err != nil {
+		return errors.Wrap(err, "get access token fail")
+	}
+	c.sessionMu.Lock()
+	sessionID := c.session.ID
+	lastSeq := c.session.LastSeq
+	c.sessionMu.Unlock()
 	payload := &WSPayload{
 		WSPayloadBase: WSPayloadBase{
 			OPCode: OPCodeResume,
 		},
 		Data: WSResumeData{
-			Token:     c.session.Token.String(),
-			SessionID: c.session.ID,
-			Seq:       c.session.LastSeq,
+			Token:     token,
+			SessionID: sessionID,
+			Seq:       lastSeq,
 		},
 	}
 	return c.Write(payload)
@@ -248,6 +311,7 @@ var eventParseFuncMap = map[OPCode]map[EventType]eventParseFunc{
 	},
 	OPCodeDispatchEvent: {
 		EventReady:                (*Client).readyHandler,
+		EventResumed:              (*Client).resumedHandler,
 		EventGroupAtMessageCreate: (*Client).groupAtMessageHandler,
 	},
 }
@@ -270,7 +334,8 @@ func (c *Client) helloHandler(payload *WSPayload) error {
 		return errors.Wrap(err, "parse hello data fail")
 	}
 	// 根据情况决定是重新鉴权还是发起重连
-	if c.session.ID != "" {
+	sessionID := c.snapshotSession().ID
+	if sessionID != "" {
 		err = c.Resume()
 		if err != nil {
 			return errors.Wrap(err, "send resume fail")
@@ -281,26 +346,47 @@ func (c *Client) helloHandler(payload *WSPayload) error {
 			return errors.Wrap(err, "send identify fail")
 		}
 	}
-	c.heartBeatTicker.Reset(time.Duration(helloData.HeartbeatInterval) * time.Millisecond)
+	interval := helloData.HeartbeatInterval
+	if interval <= 0 {
+		interval = 45000
+	}
+	c.heartBeatTicker.Reset(time.Duration(interval) * time.Millisecond)
 	return nil
 }
 
 func (c *Client) reconnectHandler(payload *WSPayload) error {
 	// 连接时间太长会收到这个，需要重新连接
 	// 直接 close，交给上层执行重连
-	c.closeErrChan <- errors.New("need reconnect")
+	c.sendCloseErr(errors.New("need reconnect"))
 	return nil
 }
 
 func (c *Client) invalidSessionHandler(payload *WSPayload) error {
+	c.sessionMu.Lock()
 	c.session.ID = ""
 	c.session.LastSeq = 0
-	c.closeErrChan <- errors.New("invalid session")
+	c.sessionMu.Unlock()
+	c.sendCloseErr(errors.New("invalid session"))
 	return nil
+}
+
+func (c *Client) sendCloseErr(err error) {
+	if c.closeErrChan == nil {
+		return
+	}
+	select {
+	case c.closeErrChan <- err:
+	default:
+	}
 }
 
 func (c *Client) heartbeatAckHandler(payload *WSPayload) error {
 	logrus.Infof("heartbeat ack. message: %s", payload.RawMessage)
+	return nil
+}
+
+func (c *Client) resumedHandler(payload *WSPayload) error {
+	logrus.Infof("session resumed. session: %+v", c.snapshotSession())
 	return nil
 }
 
@@ -310,9 +396,11 @@ func (c *Client) readyHandler(payload *WSPayload) error {
 	if err != nil {
 		return errors.Wrap(err, "parse ready data fail")
 	}
+	c.sessionMu.Lock()
 	c.session.ID = readyData.SessionID
 	c.session.User.ID = readyData.User.ID
 	c.session.User.Username = readyData.User.Username
+	c.sessionMu.Unlock()
 
 	if c.eventHandlers.ReadyHandler != nil {
 		return c.eventHandlers.ReadyHandler(c.api, payload, readyData)

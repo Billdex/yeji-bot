@@ -4,7 +4,8 @@ package qbot
 const (
 	EventTypeNone EventType = ""
 
-	EventReady EventType = "READY"
+	EventReady   EventType = "READY"
+	EventResumed EventType = "RESUMED"
 
 	EventGuildCreate           EventType = "GUILD_CREATE"
 	EventGuildUpdate           EventType = "GUILD_UPDATE"
@@ -20,6 +21,16 @@ const (
 	EventMessageReactionRemove EventType = "MESSAGE_REACTION_REMOVE"
 	EventAtMessageCreate       EventType = "AT_MESSAGE_CREATE"
 	EventGroupAtMessageCreate  EventType = "GROUP_AT_MESSAGE_CREATE"
+	EventC2CMessageCreate      EventType = "C2C_MESSAGE_CREATE"
+	EventFriendAdd             EventType = "FRIEND_ADD"
+	EventFriendDel             EventType = "FRIEND_DEL"
+	EventC2CMsgReject          EventType = "C2C_MSG_REJECT"
+	EventC2CMsgReceive         EventType = "C2C_MSG_RECEIVE"
+	EventGroupAddRobot         EventType = "GROUP_ADD_ROBOT"
+	EventGroupDelRobot         EventType = "GROUP_DEL_ROBOT"
+	EventGroupMsgReject        EventType = "GROUP_MSG_REJECT"
+	EventGroupMsgReceive       EventType = "GROUP_MSG_RECEIVE"
+	EventGroupMessageCreate    EventType = "GROUP_MESSAGE_CREATE"
 	EventPublicMessageDelete   EventType = "PUBLIC_MESSAGE_DELETE"
 	EventDirectMessageCreate   EventType = "DIRECT_MESSAGE_CREATE"
 	EventDirectMessageDelete   EventType = "DIRECT_MESSAGE_DELETE"
@@ -50,11 +61,16 @@ var intentEventMap = map[Intent][]EventType{
 	IntentGuildMembers:          {EventGuildMemberAdd, EventGuildMemberUpdate, EventGuildMemberRemove},
 	IntentGuildMessages:         {EventMessageCreate, EventMessageDelete},
 	IntentGuildMessageReactions: {EventMessageReactionAdd, EventMessageReactionRemove},
-	IntentGroupAtMessage:        {EventGroupAtMessageCreate},
-	IntentGuildAtMessage:        {EventAtMessageCreate, EventPublicMessageDelete},
-	IntentDirectMessages:        {EventDirectMessageCreate, EventDirectMessageDelete},
-	IntentAudio:                 {EventAudioStart, EventAudioFinish, EventAudioOnMic, EventAudioOffMic},
-	IntentAudit:                 {EventMessageAuditPass, EventMessageAuditReject},
+	IntentGroupAtMessage: {
+		EventC2CMessageCreate, EventFriendAdd, EventFriendDel,
+		EventC2CMsgReject, EventC2CMsgReceive,
+		EventGroupAtMessageCreate, EventGroupAddRobot, EventGroupDelRobot,
+		EventGroupMsgReject, EventGroupMsgReceive, EventGroupMessageCreate,
+	},
+	IntentGuildAtMessage: {EventAtMessageCreate, EventPublicMessageDelete},
+	IntentDirectMessages: {EventDirectMessageCreate, EventDirectMessageDelete},
+	IntentAudio:          {EventAudioStart, EventAudioFinish, EventAudioOnMic, EventAudioOffMic},
+	IntentAudit:          {EventMessageAuditPass, EventMessageAuditReject},
 	IntentForum: {
 		EventForumThreadCreate, EventForumThreadUpdate, EventForumThreadDelete, EventForumPostCreate,
 		EventForumPostDelete, EventForumReplyCreate, EventForumReplyDelete, EventForumAuditResult,

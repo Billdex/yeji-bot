@@ -5,6 +5,8 @@ import (
 	"github.com/sirupsen/logrus"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 	"yeji-bot/bot/openapi"
 	"yeji-bot/bot/qbot"
 	"yeji-bot/pkg/kit"
@@ -37,11 +39,16 @@ type GroupAtMessageHandlerScheduler struct {
 	globalMiddlewares []GroupAtMessageHandlerMiddleware
 	defaultHandler    *CmdHandler
 	cmdHandlers       []*CmdHandler
+
+	dedupMu sync.Mutex
+	seenMsg map[string]time.Time
 }
 
 func NewGroupAtMessageHandlerScheduler() *GroupAtMessageHandlerScheduler {
 	s := &GroupAtMessageHandlerScheduler{
 		globalMiddlewares: make([]GroupAtMessageHandlerMiddleware, 0),
+		dedupMu:           sync.Mutex{},
+		seenMsg:           make(map[string]time.Time),
 		defaultHandler: &CmdHandler{
 			cmd:         "",
 			middlewares: make([]GroupAtMessageHandlerMiddleware, 0),
@@ -87,6 +94,23 @@ func (s *GroupAtMessageHandlerScheduler) match(cmd string) *CmdHandler {
 	return s.defaultHandler
 }
 
+// isDuplicate 基于消息 ID 对平台重复推送的事件去重
+func (s *GroupAtMessageHandlerScheduler) isDuplicate(msgId string) bool {
+	now := time.Now()
+	s.dedupMu.Lock()
+	defer s.dedupMu.Unlock()
+	for id, t := range s.seenMsg {
+		if now.Sub(t) > time.Hour {
+			delete(s.seenMsg, id)
+		}
+	}
+	if t, ok := s.seenMsg[msgId]; ok && now.Sub(t) < time.Hour {
+		return true
+	}
+	s.seenMsg[msgId] = now
+	return false
+}
+
 func (s *GroupAtMessageHandlerScheduler) Handler() qbot.GroupAtMessageHandler {
 	return func(api *openapi.Openapi, event *qbot.WSPayload, msg *qbot.WSGroupAtMessageData) (err error) {
 		go func() {
@@ -97,6 +121,10 @@ func (s *GroupAtMessageHandlerScheduler) Handler() qbot.GroupAtMessageHandler {
 					logrus.Errorf("[GroupAtMessageHandlerScheduler.Handler] panic. err: %v, event: %+v, msg: %+v, stack: %s", e, *event, *msg, string(buf))
 				}
 			}()
+			if msg.Id != "" && s.isDuplicate(msg.Id) {
+				logrus.Warnf("[GroupAtMessageHandlerScheduler.Handler] duplicate message ignored. msg_id: %s", msg.Id)
+				return
+			}
 			msg.Content = strings.TrimSpace(msg.Content)
 			cmdHandler := s.match(msg.Content)
 			msg.CmdName = cmdHandler.cmd

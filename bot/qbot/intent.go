@@ -44,7 +44,8 @@ const (
 	IntentDirectMessageReactions
 	IntentDirectMessageTyping
 
-	IntentGroupAtMessage Intent = 1 << 25 // 群聊@消息事件
+	// IntentGroupAtMessage 对应 GROUP_AND_C2C_EVENT (1 << 25)，包含群@消息与单聊消息等事件
+	IntentGroupAtMessage Intent = 1 << 25 // 群聊/单聊事件
 	IntentInteraction    Intent = 1 << 26 // 互动事件
 	IntentAudit          Intent = 1 << 27 // 审核事件
 	// IntentForum 论坛事件
@@ -66,3 +67,6 @@ const (
 
 	IntentNone Intent = 0
 )
+
+// IntentGroupAndC2C 为新版文档中的事件订阅名称，与 IntentGroupAtMessage 等价
+const IntentGroupAndC2C Intent = IntentGroupAtMessage

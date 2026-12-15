@@ -33,7 +33,6 @@ func main() {
 
 	client, err := qbot.New(
 		config.AppConfig.Bot.AppID,
-		config.AppConfig.Bot.BotToken,
 		config.AppConfig.Bot.AppSecret,
 		0|qbot.IntentGroupAtMessage,
 		config.AppConfig.Bot.Sandbox,

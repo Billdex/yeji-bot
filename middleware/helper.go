@@ -5,6 +5,7 @@ import (
 	"yeji-bot/bot/openapi"
 	"yeji-bot/bot/qbot"
 	"yeji-bot/bot/scheduler"
+	"yeji-bot/pkg/kit"
 )
 
 func Helper(helperStr string) scheduler.GroupAtMessageHandlerMiddleware {
@@ -15,7 +16,7 @@ func Helper(helperStr string) scheduler.GroupAtMessageHandlerMiddleware {
 					Content: helperStr,
 					MsgType: openapi.MsgTypeText,
 					MsgId:   msg.Id,
-					MsgSeq:  msg.Seq,
+					MsgSeq:  kit.Seq(ctx),
 				})
 				return nil
 			}

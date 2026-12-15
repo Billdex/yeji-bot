@@ -7,7 +7,7 @@ import (
 
 type botConfig struct {
 	AppID       uint64   `ini:"app_id"`       // 腾讯开放平台后台获取的机器人 app_id
-	BotToken    string   `ini:"bot_token"`    // 腾讯开放平台后台获取的 bot_token
+	BotToken    string   `ini:"bot_token"`    // 已废弃：保留兼容，WebSocket 鉴权已统一使用 AppSecret 换取 AccessToken
 	AppSecret   string   `ini:"app_secret"`   // 腾讯开放平台后台获取的 client_secret
 	Sandbox     bool     `ini:"sandbox"`      // 是否是沙盒环境
 	AdminGroups []string `ini:"admin_groups"` // 管理员可以处理管理功能的群组的 openid 列表

@@ -2,3 +2,7 @@
 tmp
 
 *.exe
+
+# 本地配置与编译产物
+config/config.ini
+/yeji-bot

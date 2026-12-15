@@ -6,13 +6,13 @@ import (
 	"strings"
 )
 
-const accessTokenURL = "bots.qq.com/app/getAppAccessToken"
+const accessTokenURI = "/app/getAppAccessToken"
 
 const (
 	scheme = "https"
 
-	domain        = "api.sgroup.qq.com"
-	sandboxDomain = "sandbox.api.sgroup.qq.com"
+	// 平台已统一接口域名为 api.bot.qq.com，不再区分沙箱域名
+	domain = "api.bot.qq.com"
 )
 
 const (
@@ -24,15 +24,15 @@ const (
 	postGroupMessageURI = "/v2/groups/{group_openid}/messages" // 发送群聊消息
 )
 
+func (o *Openapi) getAccessTokenURL() string {
+	return fmt.Sprintf("%s://%s%s", scheme, domain, accessTokenURI)
+}
+
 func (o *Openapi) getURL(endpoint string, pathParams map[string]string) string {
-	d := domain
-	if o.sandbox {
-		d = sandboxDomain
-	}
 	if len(pathParams) > 0 {
 		for p, v := range pathParams {
 			endpoint = strings.Replace(endpoint, "{"+p+"}", url.PathEscape(v), -1)
 		}
 	}
-	return fmt.Sprintf("%s://%s%s", scheme, d, endpoint)
+	return fmt.Sprintf("%s://%s%s", scheme, domain, endpoint)
 }
