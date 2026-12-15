@@ -23,8 +23,7 @@ import (
 )
 
 const (
-	foodGameUrlbase = "https://foodgame.github.io"
-	bcjhUrlBase     = "https://www.bcjh.xyz"
+	h5UrlBase = "https://h5.baochaojianghu.com"
 
 	dataURI = "/data/data.min.json"
 )
@@ -57,18 +56,9 @@ func UpdateData(ctx context.Context, api *openapi.Openapi, msg *qbot.WSGroupAtMe
 	updateMux.Unlock()
 	defer func() { updateState = false }()
 
-	var baseURL string
-	switch msg.Content {
-	case "图鉴网":
-		baseURL = foodGameUrlbase
-	case "白菜菊花":
-		baseURL = bcjhUrlBase
-	default:
-		if strings.HasPrefix(msg.Content, "http://") || strings.HasPrefix(msg.Content, "https://") {
-			baseURL = msg.Content
-		} else {
-			baseURL = bcjhUrlBase
-		}
+	baseURL := h5UrlBase
+	if strings.HasPrefix(msg.Content, "http://") || strings.HasPrefix(msg.Content, "https://") {
+		baseURL = msg.Content
 	}
 	_, _ = api.PostGroupMessage(ctx, msg.GroupOpenid, &openapi.PostGroupMessageReq{
 		Content: "开始导入数据",
@@ -78,7 +68,7 @@ func UpdateData(ctx context.Context, api *openapi.Openapi, msg *qbot.WSGroupAtMe
 	})
 	updateStart := time.Now()
 	contentMsg := ""
-	// 获取图鉴网数据
+	// 获取游戏数据
 	stepStart := time.Now()
 	gameData, err := requestData(baseURL)
 	if err != nil {
@@ -95,8 +85,8 @@ func UpdateData(ctx context.Context, api *openapi.Openapi, msg *qbot.WSGroupAtMe
 		return nil
 	}
 	stepTime := time.Since(stepStart).Round(time.Millisecond).String()
-	logrus.WithContext(ctx).Infof("获取图鉴网数据完毕，耗时: %s", stepTime)
-	contentMsg += fmt.Sprintf("获取图鉴网数据耗时: %s\n", stepTime)
+	logrus.WithContext(ctx).Infof("获取游戏数据完毕，耗时: %s", stepTime)
+	contentMsg += fmt.Sprintf("获取游戏数据耗时: %s\n", stepTime)
 
 	defer func(ctx context.Context) {
 		err = dao.ReloadAllCache(ctx)
@@ -240,7 +230,7 @@ func UpdateData(ctx context.Context, api *openapi.Openapi, msg *qbot.WSGroupAtMe
 	return nil
 }
 
-// 从图鉴网爬取数据
+// 从数据源爬取数据
 func requestData(baseURL string) (gamedata.GameData, error) {
 	var gameData gamedata.GameData
 	r, err := http.Get(baseURL + dataURI)
@@ -265,6 +255,10 @@ func updateChefs(ctx context.Context, chefsData []gamedata.ChefData, disksData [
 	chefs := make([]model.Chef, 0)
 	for _, chefData := range chefsData {
 		disk := diskMap[chefData.Disk]
+		ultimateSkill := 0
+		if len(chefData.UltimateSkillList) > 0 {
+			ultimateSkill = chefData.UltimateSkillList[0]
+		}
 		chef := model.Chef{
 			ChefId:        chefData.ChefId,
 			Name:          chefData.Name,
@@ -289,7 +283,7 @@ func updateChefs(ctx context.Context, chefsData []gamedata.ChefData, disksData [
 			Tasty:         chefData.Tasty,
 			SkillId:       chefData.SkillId,
 			UltimateGoals: chefData.UltimateGoals,
-			UltimateSkill: chefData.UltimateSkill,
+			UltimateSkill: ultimateSkill,
 			DiskInfo:      disk.Info,
 			DiskLevel:     disk.MaxLevel,
 		}
