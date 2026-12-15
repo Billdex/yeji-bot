@@ -60,6 +60,7 @@ func ReloadAllCache(ctx context.Context) error {
 		ReloadSkills,
 		ReloadQuests,
 		ReloadTarots,
+		ReloadGameKnowledge,
 	} {
 		err := fn(ctx)
 		if err != nil {

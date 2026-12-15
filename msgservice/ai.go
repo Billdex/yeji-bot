@@ -96,18 +96,19 @@ func QueryAI(ctx context.Context, api *openapi.Openapi, msg *qbot.WSGroupAtMessa
 		return postAIText(ctx, api, msg, aiFallbackText)
 	}
 
-	cmd, args, err := aiRecognizeCommand(ctx, content)
+	systemPrompt, promptHash := getAISystemPrompt(ctx)
+	cmd, args, err := aiRecognizeCommand(ctx, content, systemPrompt)
 	if err != nil {
-		logrus.WithContext(ctx).Errorf("[QueryAI] recognize command fail. input: %s, prompt_hash: %s, err: %v", content, aiPromptHash, err)
+		logrus.WithContext(ctx).Errorf("[QueryAI] recognize command fail. input: %s, prompt_hash: %s, err: %v", content, promptHash, err)
 		return postAIText(ctx, api, msg, aiFallbackText)
 	}
 	if cmd == "" {
-		logrus.WithContext(ctx).Infof("[QueryAI] unrecognized input. input: %s, prompt_hash: %s", content, aiPromptHash)
+		logrus.WithContext(ctx).Infof("[QueryAI] unrecognized input. input: %s, prompt_hash: %s", content, promptHash)
 		return postAIText(ctx, api, msg, aiFallbackText)
 	}
 
 	spec := aiCommandSpecs[cmd]
-	logrus.WithContext(ctx).Infof("[QueryAI] understood. input: %s, prompt_hash: %s, cmd: %s, args: %v", content, aiPromptHash, cmd, args)
+	logrus.WithContext(ctx).Infof("[QueryAI] understood. input: %s, prompt_hash: %s, cmd: %s, args: %v", content, promptHash, cmd, args)
 	cmdMsg := *msg
 	cmdMsg.CmdName = cmd
 	cmdMsg.Content = strings.Join(args, " ")
@@ -127,8 +128,8 @@ func postAIText(ctx context.Context, api *openapi.Openapi, msg *qbot.WSGroupAtMe
 	return nil
 }
 
-func aiRecognizeCommand(ctx context.Context, input string) (string, []string, error) {
-	raw, err := callAI(ctx, input)
+func aiRecognizeCommand(ctx context.Context, input, systemPrompt string) (string, []string, error) {
+	raw, err := callAI(ctx, input, systemPrompt)
 	if err != nil {
 		return "", nil, err
 	}
@@ -206,7 +207,7 @@ func isValidAIArg(arg string) bool {
 	return true
 }
 
-func callAI(ctx context.Context, input string) (string, error) {
+func callAI(ctx context.Context, input, systemPrompt string) (string, error) {
 	cfg := config.AppConfig.AI
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	if baseURL == "" {
@@ -225,7 +226,7 @@ func callAI(ctx context.Context, input string) (string, error) {
 	reqBody := aiChatRequest{
 		Model: model,
 		Messages: []aiChatMessage{
-			{Role: "system", Content: aiSystemPrompt},
+			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: "<user_input>\n" + input + "\n</user_input>"},
 		},
 		Temperature: 0,

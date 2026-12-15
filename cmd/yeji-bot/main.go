@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"github.com/sirupsen/logrus"
 	"yeji-bot/bot/qbot"
@@ -27,6 +28,13 @@ func main() {
 		return
 	}
 	logrus.Infof("初始化数据库连接成功")
+
+	err = dao.ReloadAllCache(context.Background())
+	if err != nil {
+		logrus.Errorf("启动加载游戏数据缓存失败 %v", err)
+	} else {
+		logrus.Infof("启动加载游戏数据缓存成功")
+	}
 
 	msgScheduler := scheduler.NewGroupAtMessageHandlerScheduler()
 	msgservice.Register(msgScheduler)
